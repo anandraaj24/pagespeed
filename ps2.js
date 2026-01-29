@@ -10,6 +10,12 @@ const API_KEY = process.env.PSI_API_KEY;
 const PSI_BASE_URL = 'https://www.googleapis.com/pagespeedonline/v5/runPagespeed'; // ✅ NO TRAILING SPACES
 const CATEGORIES = ['performance', 'accessibility', 'best-practices', 'seo'];
 const RATE_LIMIT_DELAY = 350;
+const BORDER_ALL = {
+  top: { style: 'thin' },
+  left: { style: 'thin' },
+  bottom: { style: 'thin' },
+  right: { style: 'thin' }
+};
 const TIMEOUT = 30000;
 const CURRENT_DATE = new Date("1/31/2026").toLocaleDateString('en-US', { 
   month: 'numeric', 
@@ -378,20 +384,34 @@ function buildSheetFromScratch(sheet, urlDataMap, allDates, currentDate) {
     const dateMap = urlDataMap.get(url);
 
     const endCol = getColumnLetter(1 + dates.length);
-    sheet.getCell(`A${currentRow}`).value = url;
+
+    // 🔹 URL HEADER
+    const urlCell = sheet.getCell(`A${currentRow}`);
+    urlCell.value = url;
+    urlCell.font = { bold: true, color: { argb: 'FF0563C1' } };
+    urlCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE9F3FF' } };
     sheet.mergeCells(`A${currentRow}:${endCol}${currentRow}`);
     currentRow++;
 
+    // 🔹 CATEGORY ROW
     sheet.getCell(`A${currentRow}`).value = 'Category';
+    sheet.getCell(`A${currentRow}`).font = { bold: true };
+    sheet.getCell(`A${currentRow}`).border = BORDER_ALL;
 
     dates.forEach((date, idx) => {
       const col = getColumnLetter(2 + idx);
-      sheet.getCell(`${col}${currentRow}`).value = date;
+      const cell = sheet.getCell(`${col}${currentRow}`);
+
+      cell.value = date;
+      cell.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+      cell.alignment = { horizontal: 'center', vertical: 'middle' };
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF4472C4' } };
+      cell.border = BORDER_ALL;
     });
     currentRow++;
 
     const metrics = [
-      { label: 'Score', key: 'score' },
+      { label: 'Score', key: 'score', highlight: true },
       { label: 'First Contentful Paint', key: 'firstContentfulPaint' },
       { label: 'Speed Index', key: 'speedIndex' },
       { label: 'Time to Interactive', key: 'timeToInteractive' },
@@ -399,14 +419,17 @@ function buildSheetFromScratch(sheet, urlDataMap, allDates, currentDate) {
       { label: 'Largest Contentful Paint', key: 'largestContentfulPaint' },
       { label: 'Cumulative Layout Shift', key: 'cumulativeLayoutShift' },
       { label: 'First Input Delay', key: 'firstInputDelay' },
-      { label: 'Performance Score', key: 'performanceScore' },
-      { label: 'Accessibility Score', key: 'accessibilityScore' },
-      { label: 'Best Practices Score', key: 'bestPracticesScore' },
-      { label: 'SEO Score', key: 'seoScore' }
+      { label: 'Performance Score', key: 'performanceScore', highlight: true },
+      { label: 'Accessibility Score', key: 'accessibilityScore', highlight: true },
+      { label: 'Best Practices Score', key: 'bestPracticesScore', highlight: true  },
+      { label: 'SEO Score', key: 'seoScore', highlight: true }
     ];
 
     metrics.forEach(metric => {
-      sheet.getCell(`A${currentRow}`).value = metric.label;
+      const labelCell = sheet.getCell(`A${currentRow}`);
+      labelCell.value = metric.label;
+      labelCell.font = { bold: true };
+      labelCell.border = BORDER_ALL;
 
       dates.forEach((date, idx) => {
         const col = getColumnLetter(2 + idx);
@@ -417,7 +440,19 @@ function buildSheetFromScratch(sheet, urlDataMap, allDates, currentDate) {
             value = String(value);
         }
 
-        sheet.getCell(`${col}${currentRow}`).value = value;
+        const cell = sheet.getCell(`${col}${currentRow}`);
+        cell.value = value;
+        cell.alignment = { horizontal: 'center' };
+        cell.border = BORDER_ALL;
+
+        if (metric.highlight) {
+          cell.fill = {
+            type: 'pattern',
+            pattern: 'solid',
+            fgColor: { argb: 'FFFCE4D6' }
+          };
+        }
+
     });
 
       currentRow++;

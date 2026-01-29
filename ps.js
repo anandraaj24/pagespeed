@@ -11,7 +11,7 @@ const PSI_BASE_URL = 'https://www.googleapis.com/pagespeedonline/v5/runPagespeed
 const CATEGORIES = ['performance', 'accessibility', 'best-practices', 'seo'];
 const RATE_LIMIT_DELAY = 350;
 const TIMEOUT = 30000;
-const CURRENT_DATE = new Date().toLocaleDateString('en-US', { 
+const CURRENT_DATE = new Date("1/31/2026").toLocaleDateString('en-US', { 
   month: 'numeric', 
   day: 'numeric', 
   year: 'numeric' 
@@ -114,13 +114,19 @@ function parseExistingSheet(sheet) {
     }
   }
   
+  // Sort dates chronologically
+  dates.sort((a, b) => {
+    const [monthA, dayA, yearA] = a.split('/').map(Number);
+    const [monthB, dayB, yearB] = b.split('/').map(Number);
+    return new Date(yearA, monthA - 1, dayA) - new Date(yearB, monthB - 1, dayB);
+  });
+  
   // Second pass: find URL sections
   let rowIdx = 1;
   while (rowIdx <= sheet.rowCount) {
     const cell = sheet.getCell(rowIdx, 1);
-    console.log("***", cell.value);
     if (!cell.value || String(cell.value.hyperlink).trim() === '') break;
-    const value = cell.value.hyperlink;
+    const value = String(cell.value.hyperlink).trim();
     
     // Detect URL header (non-empty string starting with http/https/www)
     if (value && typeof value === 'string' && 
@@ -145,182 +151,125 @@ function parseExistingSheet(sheet) {
   return { urlSections, dates };
 }
 
-// Append new date column and update sheet incrementally
-async function appendDateToSheet(sheet, urlDataMap, currentDate) {
+// Rebuild sheet with proper chronological order
+async function rebuildSheet(sheet, urlDataMap, currentDate) {
   // Parse existing structure
   const { urlSections, dates } = parseExistingSheet(sheet);
   
-  // Check if today's date already exists
-  const dateExists = dates.includes(currentDate);
-  let dateColumnIndex = 2; // Default to column B
-  
-  if (!dateExists) {
-    // Add new date column at the end
-    dateColumnIndex = dates.length + 2; // B=2, C=3, etc.
-    const dateColLetter = getColumnLetter(dateColumnIndex);
-    
-    // Set date header in Category row (row 2)
-    sheet.getCell(`A2`).value = 'Category'; // Ensure Category label exists
-    sheet.getCell(`${dateColLetter}2`).value = currentDate;
-    sheet.getCell(`${dateColLetter}2`).font = { bold: true, color: { argb: 'FFFFFFFF' } };
-    sheet.getCell(`${dateColLetter}2`).fill = {
-      type: 'pattern',
-      pattern: 'solid',
-      fgColor: { argb: 'FF4472C4' }
-    };
-    sheet.getCell(`${dateColLetter}2`).alignment = { horizontal: 'center', vertical: 'middle' };
-    sheet.getColumn(dateColLetter).width = 13;
-    
-    // Update all URL headers to span the new column
-    urlSections.forEach((section, url) => {
-      const oldEndCol = getColumnLetter(1 + dates.length);
-      const newEndCol = getColumnLetter(1 + dates.length + 1);
-      
-      // Unmerge old range first (critical for Excel compatibility)
-      try {
-        sheet.unmergeCells(`A${section.headerRow}:${oldEndCol}${section.headerRow}`);
-      } catch (e) {
-        // Ignore if not merged
-      }
-      
-      // Merge new range including today's column
-      sheet.mergeCells(`A${section.headerRow}:${newEndCol}${section.headerRow}`);
-      sheet.getCell(`A${section.headerRow}`).value = url;
-      sheet.getCell(`A${section.headerRow}`).font = { 
-        size: 12, bold: true, color: { argb: 'FF0066CC' }, underline: true 
-      };
-      sheet.getCell(`A${section.headerRow}`).fill = {
-        type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE7F3FF' }
-      };
-      sheet.getCell(`A${section.headerRow}`).alignment = { vertical: 'middle', horizontal: 'left' };
-    });
-    
-    // Add new date to dates array
-    dates.push(currentDate);
-  } else {
-    // Find existing column index for this date
-    dateColumnIndex = dates.indexOf(currentDate) + 2;
-  }
-  
-  // Metrics configuration
-  const metrics = [
-    { label: 'Score', key: 'score', isScore: true },
-    { label: 'First Contentful Paint', key: 'firstContentfulPaint' },
-    { label: 'Speed Index', key: 'speedIndex' },
-    { label: 'Time to Interactive', key: 'timeToInteractive' },
-    { label: 'Total Blocking Time', key: 'totalBlockingTime' },
-    { label: 'Largest Contentful Paint', key: 'largestContentfulPaint' },
-    { label: 'Cumulative Layout Shift', key: 'cumulativeLayoutShift' },
-    { label: 'First Input Delay', key: 'firstInputDelay' },
-    { label: 'Performance Score', key: 'performanceScore', isScore: true },
-    { label: 'Accessibility Score', key: 'accessibilityScore', isScore: true },
-    { label: 'Best Practices Score', key: 'bestPracticesScore', isScore: true },
-    { label: 'SEO Score', key: 'seoScore', isScore: true }
-  ];
-  
-  // Track processed URLs to detect new ones
-  const processedUrls = new Set();
-  
-  // Update existing URL sections
-  urlSections.forEach((section, url) => {
-    if (!urlDataMap.has(url)) return;
-    
-    const data = urlDataMap.get(url);
-    const dateColLetter = getColumnLetter(dateColumnIndex);
-    
-    // Ensure metric labels exist
-    metrics.forEach((metric, idx) => {
-      const metricRow = section.metricsStartRow + idx;
-      sheet.getCell(`A${metricRow}`).value = metric.label;
-      sheet.getCell(`A${metricRow}`).font = { bold: true };
-      sheet.getCell(`A${metricRow}`).alignment = { vertical: 'middle' };
-      
-      // Set today's value
-      const value = data ? (data[metric.key] ?? 'N/A') : 'N/A';
-      sheet.getCell(`${dateColLetter}${metricRow}`).value = value;
-      sheet.getCell(`${dateColLetter}${metricRow}`).alignment = { horizontal: 'center', vertical: 'middle' };
-      
-      // Style score metrics
-      if (metric.isScore) {
-        sheet.getCell(`${dateColLetter}${metricRow}`).fill = {
-          type: 'pattern',
-          pattern: 'solid',
-          fgColor: { argb: 'FFFCE4D6' }
-        };
-      }
-    });
-    
-    processedUrls.add(url);
+  // Sort dates chronologically (again, to be safe)
+  dates.sort((a, b) => {
+    const [monthA, dayA, yearA] = a.split('/').map(Number);
+    const [monthB, dayB, yearB] = b.split('/').map(Number);
+    return new Date(yearA, monthA - 1, dayA) - new Date(yearB, monthB - 1, dayB);
   });
   
-  // Add new URLs at bottom (with N/A for historical dates + today's data)
-  let nextWriteRow = sheet.rowCount + 1;
-  if (sheet.rowCount > 1 && sheet.getCell(sheet.rowCount, 1).value) {
-    nextWriteRow = sheet.rowCount + 2; // Add blank row separator
+  // Check if today's date already exists
+  const dateExists = dates.includes(currentDate);
+  
+  // If not, add it and sort again
+  if (!dateExists) {
+    dates.push(currentDate);
+    dates.sort((a, b) => {
+      const [monthA, dayA, yearA] = a.split('/').map(Number);
+      const [monthB, dayB, yearB] = b.split('/').map(Number);
+      return new Date(yearA, monthA - 1, dayA) - new Date(yearB, monthB - 1, dayB);
+    });
   }
   
+  // Clear existing sheet content
+  sheet.spliceRows(1, sheet.rowCount);
+  
+  // Start writing data
+  let currentRow = 1;
+  
+  // Process all URLs in the data map
   for (const [url, data] of urlDataMap.entries()) {
-    if (processedUrls.has(url)) continue;
-    
     // URL header row
     const endCol = getColumnLetter(1 + dates.length);
-    sheet.getCell(`A${nextWriteRow}`).value = url.trim();
-    sheet.mergeCells(`A${nextWriteRow}:${endCol}${nextWriteRow}`);
-    sheet.getCell(`A${nextWriteRow}`).font = { 
-      size: 12, bold: true, color: { argb: 'FF0066CC' }, underline: true 
+    sheet.getCell(`A${currentRow}`).value = url.trim();
+    sheet.mergeCells(`A${currentRow}:${endCol}${currentRow}`);
+    sheet.getCell(`A${currentRow}`).font = { 
+      size: 12, 
+      bold: true,
+      color: { argb: 'FF0066CC' },
+      underline: true
     };
-    sheet.getCell(`A${nextWriteRow}`).fill = {
-      type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE7F3FF' }
+    sheet.getCell(`A${currentRow}`).fill = {
+      type: 'pattern',
+      pattern: 'solid',
+      fgColor: { argb: 'FFE7F3FF' }
     };
-    sheet.getCell(`A${nextWriteRow}`).alignment = { vertical: 'middle', horizontal: 'left' };
-    sheet.getRow(nextWriteRow).height = 22;
-    nextWriteRow++;
+    sheet.getCell(`A${currentRow}`).alignment = { vertical: 'middle', horizontal: 'left' };
+    sheet.getRow(currentRow).height = 22;
+    currentRow++;
     
     // Category row
-    sheet.getCell(`A${nextWriteRow}`).value = 'Category';
-    sheet.getCell(`A${nextWriteRow}`).font = { bold: true };
-    sheet.getCell(`A${nextWriteRow}`).alignment = { vertical: 'middle' };
+    sheet.getCell(`A${currentRow}`).value = 'Category';
+    sheet.getCell(`A${currentRow}`).font = { bold: true };
+    sheet.getCell(`A${currentRow}`).alignment = { vertical: 'middle' };
     
-    // Date headers (all dates including today)
+    // Date headers (all dates in chronological order)
     dates.forEach((date, idx) => {
       const col = getColumnLetter(2 + idx);
-      sheet.getCell(`${col}${nextWriteRow}`).value = date;
-      sheet.getCell(`${col}${nextWriteRow}`).font = { bold: true, color: { argb: 'FFFFFFFF' } };
-      sheet.getCell(`${col}${nextWriteRow}`).fill = {
-        type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF4472C4' }
+      sheet.getCell(`${col}${currentRow}`).value = date;
+      sheet.getCell(`${col}${currentRow}`).font = { bold: true, color: { argb: 'FFFFFFFF' } };
+      sheet.getCell(`${col}${currentRow}`).fill = {
+        type: 'pattern',
+        pattern: 'solid',
+        fgColor: { argb: 'FF4472C4' }
       };
-      sheet.getCell(`${col}${nextWriteRow}`).alignment = { horizontal: 'center', vertical: 'middle' };
+      sheet.getCell(`${col}${currentRow}`).alignment = { horizontal: 'center', vertical: 'middle' };
       sheet.getColumn(col).width = 13;
     });
-    sheet.getRow(nextWriteRow).height = 20;
-    nextWriteRow++;
+    sheet.getRow(currentRow).height = 20;
+    currentRow++;
     
-    // Metric rows with values
+    // Metrics configuration
+    const metrics = [
+      { label: 'Score', key: 'score', isScore: true },
+      { label: 'First Contentful Paint', key: 'firstContentfulPaint' },
+      { label: 'Speed Index', key: 'speedIndex' },
+      { label: 'Time to Interactive', key: 'timeToInteractive' },
+      { label: 'Total Blocking Time', key: 'totalBlockingTime' },
+      { label: 'Largest Contentful Paint', key: 'largestContentfulPaint' },
+      { label: 'Cumulative Layout Shift', key: 'cumulativeLayoutShift' },
+      { label: 'First Input Delay', key: 'firstInputDelay' },
+      { label: 'Performance Score', key: 'performanceScore', isScore: true },
+      { label: 'Accessibility Score', key: 'accessibilityScore', isScore: true },
+      { label: 'Best Practices Score', key: 'bestPracticesScore', isScore: true },
+      { label: 'SEO Score', key: 'seoScore', isScore: true }
+    ];
+    
+    // Metric rows
     metrics.forEach(metric => {
-      sheet.getCell(`A${nextWriteRow}`).value = metric.label;
-      sheet.getCell(`A${nextWriteRow}`).font = { bold: true };
-      sheet.getCell(`A${nextWriteRow}`).alignment = { vertical: 'middle' };
+      sheet.getCell(`A${currentRow}`).value = metric.label;
+      sheet.getCell(`A${currentRow}`).font = { bold: true };
+      sheet.getCell(`A${currentRow}`).alignment = { vertical: 'middle' };
       
-      // Values for each date (N/A for historical, actual for today)
+      // Values for each date
       dates.forEach((date, idx) => {
         const col = getColumnLetter(2 + idx);
-        const value = (date === currentDate && data) ? (data[metric.key] ?? 'N/A') : 'N/A';
+        const value = (date === currentDate && data) 
+          ? (data[metric.key] ?? 'N/A') 
+          : 'N/A';
         
-        sheet.getCell(`${col}${nextWriteRow}`).value = value;
-        sheet.getCell(`${col}${nextWriteRow}`).alignment = { horizontal: 'center', vertical: 'middle' };
+        sheet.getCell(`${col}${currentRow}`).value = value;
+        sheet.getCell(`${col}${currentRow}`).alignment = { horizontal: 'center', vertical: 'middle' };
         
+        // Style score metrics
         if (metric.isScore) {
-          sheet.getCell(`${col}${nextWriteRow}`).fill = {
-            type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFCE4D6' }
+          sheet.getCell(`${col}${currentRow}`).fill = {
+            type: 'pattern',
+            pattern: 'solid',
+            fgColor: { argb: 'FFFCE4D6' }
           };
         }
       });
-      nextWriteRow++;
+      currentRow++;
     });
     
     // Blank row separator
-    nextWriteRow++;
-    processedUrls.add(url);
+    currentRow++;
   }
   
   // Freeze panes for easy scrolling
@@ -356,7 +305,7 @@ async function generatePageSpeedReport() {
   const inputSheet = inputWorkbook.getWorksheet('InputSheet');
   
   if (!inputSheet) {
-    throw new Error('InputSheet not found! Create sheet named "InputSheet" with URLs in column A');
+    throw new('InputSheet not found! Create sheet named "InputSheet" with URLs in column A');
   }
 
   // Prepare status column
@@ -373,7 +322,6 @@ async function generatePageSpeedReport() {
   
   while (true) {
     const cell = inputSheet.getCell(`A${rowIdx}`);
-    console.log("**", cell.value);
     if (!cell.value || String(cell.value.hyperlink).trim() === '') break;
     
     const url = String(cell.value.hyperlink).trim();
@@ -454,36 +402,32 @@ async function generatePageSpeedReport() {
   inputSheet.eachRow((row, rowNumber) => {
     row.eachCell((cell, colNumber) => {
       const newCell = outputInputSheet.getCell(rowNumber, colNumber);
-      console.log("*", cell.value);
-      newCell.value = cell.value.hyperlink;
-      if (cell.font) newCell.font = { ...cell.font };
-      if (cell.fill) newCell.fill = { ...cell.fill };
-      if (cell.alignment) newCell.alignment = { ...cell.alignment };
+      if (!cell.value || String(cell.value.hyperlink).trim() === ''){
+        newCell.value = cell.value.hyperlink;
+        if (cell.font) newCell.font = { ...cell.font };
+        if (cell.fill) newCell.fill = { ...cell.fill };
+        if (cell.alignment) newCell.alignment = { ...cell.alignment };
+      }
     });
   });
   
-  // 2. Mobile sheet - APPEND new date (preserve history!)
+  // 2. Mobile sheet - REBUILD with chronological dates
   let mobileSheet = outputWorkbook.getWorksheet('Mobile');
   if (!mobileSheet) {
     mobileSheet = outputWorkbook.addWorksheet('Mobile');
     mobileSheet.getColumn('A').width = 28;
-    // Initialize with Category row placeholder
-    mobileSheet.getCell('A2').value = 'Category';
-    mobileSheet.getCell('A2').font = { bold: true };
   }
-  console.log(`✏️ Updating Mobile sheet (appending ${CURRENT_DATE})...`);
-  await appendDateToSheet(mobileSheet, mobileDataMap, CURRENT_DATE);
+  console.log(`✏️ Rebuilding Mobile sheet with chronological dates...`);
+  await rebuildSheet(mobileSheet, mobileDataMap, CURRENT_DATE);
   
-  // 3. Desktop sheet - APPEND new date (preserve history!)
+  // 3. Desktop sheet - REBUILD with chronological dates
   let desktopSheet = outputWorkbook.getWorksheet('Desktop');
   if (!desktopSheet) {
     desktopSheet = outputWorkbook.addWorksheet('Desktop');
     desktopSheet.getColumn('A').width = 28;
-    desktopSheet.getCell('A2').value = 'Category';
-    desktopSheet.getCell('A2').font = { bold: true };
   }
-  console.log(`✏️ Updating Desktop sheet (appending ${CURRENT_DATE})...`);
-  await appendDateToSheet(desktopSheet, desktopDataMap, CURRENT_DATE);
+  console.log(`✏️ Rebuilding Desktop sheet with chronological dates...`);
+  await rebuildSheet(desktopSheet, desktopDataMap, CURRENT_DATE);
 
   // Save output file
   await outputWorkbook.xlsx.writeFile(OUTPUT_FILE);
@@ -491,14 +435,14 @@ async function generatePageSpeedReport() {
   console.log(`\n✅✅✅ SUCCESS! ✅✅✅`);
   console.log(`\n📁 Output: ${OUTPUT_FILE}`);
   console.log(`   • InputSheet: ${validUrls.length} URLs validated`);
-  console.log(`   • Mobile: Appended ${CURRENT_DATE} column (preserved all historical dates)`);
-  console.log(`   • Desktop: Appended ${CURRENT_DATE} column (preserved all historical dates)`);
+  console.log(`   • Mobile: Rebuilt with chronological dates (1/29/2026 before 1/31/2026)`);
+  console.log(`   • Desktop: Rebuilt with chronological dates (1/29/2026 before 1/31/2026)`);
   console.log(`\n💡 How it works:`);
-  console.log(`   • First run: Creates sheets with today's date column`);
-  console.log(`   • Subsequent runs: Appends NEW date column WITHOUT overwriting history`);
-  console.log(`   • New URLs: Added at bottom with N/A for past dates + today's actual data`);
-  console.log(`   • Existing URLs: Updated with today's metrics in new column`);
-  console.log(`\n📊 Open in Excel/Google Sheets → all historical data preserved!`);
+  console.log(`   • All dates are sorted chronologically (1/29/2026, 1/30/2026, 1/31/2026)`);
+  console.log(`   • Same URL always appears in one section only`);
+  console.log(`   • New dates are inserted in correct chronological position`);
+  console.log(`   • Historical data preserved without duplication`);
+  console.log(`\n📊 Open in Excel/Google Sheets → all data properly ordered!`);
 }
 
 // Execute

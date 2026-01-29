@@ -199,32 +199,32 @@ function extractHistoricalData(sheet) {
 
     // ---- Read metric values ----
     metrics.forEach((metricKey, metricIdx) => {
-      const metricRow = metricsStartRow + metricIdx;
+        const metricRow = metricsStartRow + metricIdx;
 
-      dates.forEach((date, dateIdx) => {
-        const colIndex = 1 + dateIdx;
-        const value = readCell(sheet.getCell(metricRow, colIndex));
+        dates.forEach((date, dateIdx) => {
+            const colIndex = 2 + dateIdx; // ✅ FIXED (was 1 + dateIdx)
+            const value = readCell(sheet.getCell(metricRow, colIndex));
 
-        if (!historicalData.get(url).has(date)) {
-          historicalData.get(url).set(date, {
-            score: 'N/A',
-            firstContentfulPaint: 'N/A',
-            speedIndex: 'N/A',
-            timeToInteractive: 'N/A',
-            totalBlockingTime: 'N/A',
-            largestContentfulPaint: 'N/A',
-            cumulativeLayoutShift: 'N/A',
-            firstInputDelay: 'N/A',
-            performanceScore: 'N/A',
-            accessibilityScore: 'N/A',
-            bestPracticesScore: 'N/A',
-            seoScore: 'N/A'
-          });
-        }
+            if (!historicalData.get(url).has(date)) {
+            historicalData.get(url).set(date, {
+                score: 'N/A',
+                firstContentfulPaint: 'N/A',
+                speedIndex: 'N/A',
+                timeToInteractive: 'N/A',
+                totalBlockingTime: 'N/A',
+                largestContentfulPaint: 'N/A',
+                cumulativeLayoutShift: 'N/A',
+                firstInputDelay: 'N/A',
+                performanceScore: 'N/A',
+                accessibilityScore: 'N/A',
+                bestPracticesScore: 'N/A',
+                seoScore: 'N/A'
+            });
+            }
 
-        historicalData.get(url).get(date)[metricKey] =
-          value !== null ? value : 'N/A';
-      });
+            historicalData.get(url).get(date)[metricKey] =
+            value !== null ? value : 'N/A';
+        });
     });
 
     // move to next URL block
@@ -336,63 +336,62 @@ function formatDate(date) {
 //   return { historicalData, sortedDates };
 // }
 
+function mergeHistoricalAndNewData(historicalData, newData, today) {
+  const merged = new Map();
+
+  const allUrls = new Set([
+    ...historicalData.keys(),
+    ...newData.keys()
+  ]);
+
+  allUrls.forEach(url => {
+    const dateMap = new Map();
+
+    // Preserve historical
+    if (historicalData.has(url)) {
+      for (const [date, metrics] of historicalData.get(url).entries()) {
+        dateMap.set(date, { ...metrics });
+      }
+    }
+
+    // Insert / overwrite today's data ONLY
+    if (newData.has(url)) {
+      dateMap.set(today, { ...newData.get(url) });
+    }
+
+    merged.set(url, dateMap);
+  });
+
+  return merged;
+}
+
 // Build sheet from scratch with all data (historical + new)
 function buildSheetFromScratch(sheet, urlDataMap, allDates, currentDate) {
   // Sort dates chronologically including new date
-  const dates = [...new Set([...allDates, currentDate])].sort((a, b) => parseDate(a) - parseDate(b));
-  
-  // Start writing data
+  const dates = [...new Set([...allDates, currentDate])]
+    .sort((a, b) => parseDate(a) - parseDate(b));
+
   let currentRow = 1;
-  
-  // Process all URLs (alphabetically sorted for consistency)
   const sortedUrls = Array.from(urlDataMap.keys()).sort();
-  
+
   sortedUrls.forEach(url => {
-    const data = urlDataMap.get(url);
-    
-    // URL header row
+    const dateMap = urlDataMap.get(url);
+
     const endCol = getColumnLetter(1 + dates.length);
-    sheet.getCell(`A${currentRow}`).value = url.trim();
+    sheet.getCell(`A${currentRow}`).value = url;
     sheet.mergeCells(`A${currentRow}:${endCol}${currentRow}`);
-    sheet.getCell(`A${currentRow}`).font = { 
-      size: 12, 
-      bold: true,
-      color: { argb: 'FF0066CC' },
-      underline: true
-    };
-    sheet.getCell(`A${currentRow}`).fill = {
-      type: 'pattern',
-      pattern: 'solid',
-      fgColor: { argb: 'FFE7F3FF' }
-    };
-    sheet.getCell(`A${currentRow}`).alignment = { vertical: 'middle', horizontal: 'left' };
-    sheet.getRow(currentRow).height = 22;
     currentRow++;
-    
-    // Category row
+
     sheet.getCell(`A${currentRow}`).value = 'Category';
-    sheet.getCell(`A${currentRow}`).font = { bold: true };
-    sheet.getCell(`A${currentRow}`).alignment = { vertical: 'middle' };
-    
-    // Date headers (all dates in chronological order)
+
     dates.forEach((date, idx) => {
       const col = getColumnLetter(2 + idx);
       sheet.getCell(`${col}${currentRow}`).value = date;
-      sheet.getCell(`${col}${currentRow}`).font = { bold: true, color: { argb: 'FFFFFFFF' } };
-      sheet.getCell(`${col}${currentRow}`).fill = {
-        type: 'pattern',
-        pattern: 'solid',
-        fgColor: { argb: 'FF4472C4' }
-      };
-      sheet.getCell(`${col}${currentRow}`).alignment = { horizontal: 'center', vertical: 'middle' };
-      sheet.getColumn(col).width = 13;
     });
-    sheet.getRow(currentRow).height = 20;
     currentRow++;
-    
-    // Metrics configuration
+
     const metrics = [
-      { label: 'Score', key: 'score', isScore: true },
+      { label: 'Score', key: 'score' },
       { label: 'First Contentful Paint', key: 'firstContentfulPaint' },
       { label: 'Speed Index', key: 'speedIndex' },
       { label: 'Time to Interactive', key: 'timeToInteractive' },
@@ -400,46 +399,35 @@ function buildSheetFromScratch(sheet, urlDataMap, allDates, currentDate) {
       { label: 'Largest Contentful Paint', key: 'largestContentfulPaint' },
       { label: 'Cumulative Layout Shift', key: 'cumulativeLayoutShift' },
       { label: 'First Input Delay', key: 'firstInputDelay' },
-      { label: 'Performance Score', key: 'performanceScore', isScore: true },
-      { label: 'Accessibility Score', key: 'accessibilityScore', isScore: true },
-      { label: 'Best Practices Score', key: 'bestPracticesScore', isScore: true },
-      { label: 'SEO Score', key: 'seoScore', isScore: true }
+      { label: 'Performance Score', key: 'performanceScore' },
+      { label: 'Accessibility Score', key: 'accessibilityScore' },
+      { label: 'Best Practices Score', key: 'bestPracticesScore' },
+      { label: 'SEO Score', key: 'seoScore' }
     ];
-    
-    // Metric rows
+
     metrics.forEach(metric => {
       sheet.getCell(`A${currentRow}`).value = metric.label;
-      sheet.getCell(`A${currentRow}`).font = { bold: true };
-      sheet.getCell(`A${currentRow}`).alignment = { vertical: 'middle' };
-      
-      // Values for each date
+
       dates.forEach((date, idx) => {
         const col = getColumnLetter(2 + idx);
-        const value = data && data[metric.key] !== undefined 
-          ? (metric.isScore ? (data[metric.key] ?? 'N/A') : (data[metric.key] ?? 'N/A'))
-          : 'N/A';
-        
-        sheet.getCell(`${col}${currentRow}`).value = value;
-        sheet.getCell(`${col}${currentRow}`).alignment = { horizontal: 'center', vertical: 'middle' };
-        
-        // Style score metrics
-        if (metric.isScore) {
-          sheet.getCell(`${col}${currentRow}`).fill = {
-            type: 'pattern',
-            pattern: 'solid',
-            fgColor: { argb: 'FFFCE4D6' }
-          };
+        let value = dateMap.get(date)?.[metric.key] ?? 'N/A';
+
+        // ✅ PREVENT GOOGLE SHEETS DATE AUTO-CONVERSION
+        if (typeof value === 'number') {
+            value = String(value);
         }
-      });
+
+        sheet.getCell(`${col}${currentRow}`).value = value;
+    });
+
       currentRow++;
     });
-    
-    // Blank row separator
+
     currentRow++;
   });
   
   // Freeze panes for easy scrolling
-  sheet.views = [{ state: 'frozen', ySplit: 2, xSplit: 1 }];
+//   sheet.views = [{ state: 'frozen', ySplit: 2, xSplit: 1 }];
   
   return sheet;
 }
@@ -599,43 +587,54 @@ async function generatePageSpeedReport() {
   }
   
   // 3. Merge historical data with new data
-  const mergedMobileData = new Map();
-  const mergedDesktopData = new Map();
+  const mergedMobileData = mergeHistoricalAndNewData(
+    historicalMobileData,
+    mobileDataMap,
+    CURRENT_DATE
+    );
+
+    const mergedDesktopData = mergeHistoricalAndNewData(
+    historicalDesktopData,
+    desktopDataMap,
+    CURRENT_DATE
+    );
+//   const mergedMobileData = new Map();
+//   const mergedDesktopData = new Map();
   
   // Process all URLs (union of historical + new URLs)
-  const allUrls = new Set([
-    ...Array.from(historicalMobileData.keys()),
-    ...Array.from(mobileDataMap.keys())
-  ]);
+//   const allUrls = new Set([
+//     ...Array.from(historicalMobileData.keys()),
+//     ...Array.from(mobileDataMap.keys())
+//   ]);
   
-  allUrls.forEach(url => {
-    // Mobile data
-    const historicalMobile = historicalMobileData.get(url) || new Map();
-    const newMobile = mobileDataMap.get(url);
+//   allUrls.forEach(url => {
+//     // Mobile data
+//     const historicalMobile = historicalMobileData.get(url) || new Map();
+//     const newMobile = mobileDataMap.get(url);
     
-    if (newMobile) {
-      // Use new data for today's date, historical for others
-      mergedMobileData.set(url, newMobile);
+//     if (newMobile) {
+//       // Use new data for today's date, historical for others
+//       mergedMobileData.set(url, newMobile);
       
-      // Preserve historical values for other dates (we'll handle this in buildSheetFromScratch)
-      // We only need today's data in the map - historical dates come from allMobileDates array
-    } else if (historicalMobile.size > 0) {
-      // URL exists historically but not in new data - use first historical entry as placeholder
-      const firstDate = Array.from(historicalMobile.keys())[0];
-      mergedMobileData.set(url, historicalMobile.get(firstDate));
-    }
+//       // Preserve historical values for other dates (we'll handle this in buildSheetFromScratch)
+//       // We only need today's data in the map - historical dates come from allMobileDates array
+//     } else if (historicalMobile.size > 0) {
+//       // URL exists historically but not in new data - use first historical entry as placeholder
+//       const firstDate = Array.from(historicalMobile.keys())[0];
+//       mergedMobileData.set(url, historicalMobile.get(firstDate));
+//     }
     
-    // Desktop data (same logic)
-    const historicalDesktop = historicalDesktopData.get(url) || new Map();
-    const newDesktop = desktopDataMap.get(url);
+//     // Desktop data (same logic)
+//     const historicalDesktop = historicalDesktopData.get(url) || new Map();
+//     const newDesktop = desktopDataMap.get(url);
     
-    if (newDesktop) {
-      mergedDesktopData.set(url, newDesktop);
-    } else if (historicalDesktop.size > 0) {
-      const firstDate = Array.from(historicalDesktop.keys())[0];
-      mergedDesktopData.set(url, historicalDesktop.get(firstDate));
-    }
-  });
+//     if (newDesktop) {
+//       mergedDesktopData.set(url, newDesktop);
+//     } else if (historicalDesktop.size > 0) {
+//       const firstDate = Array.from(historicalDesktop.keys())[0];
+//       mergedDesktopData.set(url, historicalDesktop.get(firstDate));
+//     }
+//   });
   
   // 4. Create brand new Mobile sheet (no merge conflicts!)
   console.log(`✏️ Building Mobile sheet with ${allMobileDates.length + 1} dates (chronological order)...`);
